@@ -2,6 +2,7 @@
 paper, checked against the text (the queries themselves are in
 papers.fetch)."""
 import os
+import shutil
 import re
 import tempfile
 
@@ -56,15 +57,31 @@ def readpdf_poputils(pdf, first=None, last=None, pages=None):
         sp.check_call(cmd)
         return open(tmptxt).read()
 
+def _unreadable(text):
+    """whether a text is mostly control characters: what PyMuPDF reads in
+    some older PDFs whose fonts have no Unicode map (glyph numbers \\x01,
+    \\x02...), which pdftotext reads"""
+    chars = [c for c in text if not c.isspace()]
+    control = sum(1 for c in chars if ord(c) < 32)
+    return bool(chars) and control > 0.2 * len(chars)
+
+
 def readpdf(pdf, first=None, last=None):
     # TODO the python package pdftotext can do this directly, with no temp file and no I/O.
     if not os.path.isfile(pdf):
         raise ValueError(repr(pdf) + ": not a file")
     try:
-        return readpdf_pymupdf(pdf, first=first, last=last)
+        text = readpdf_pymupdf(pdf, first=first, last=last)
     except ImportError:
         logger.warning("PyMuPDF not installed, using pdftotext")
         return readpdf_poputils(pdf, first=first, last=last)
+    if _unreadable(text) and shutil.which('pdftotext'):
+        logger.info(f'{pdf}: the text read by PyMuPDF is unreadable, read with pdftotext')
+        try:
+            return readpdf_poputils(pdf, first=first, last=last)
+        except Exception as error:
+            logger.debug(f'{pdf}: pdftotext failed ({error})')
+    return text
 
 
 def readpdf_image(pdf, first=None, last=None):

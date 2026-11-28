@@ -887,3 +887,22 @@ class TestDamagedXmp(unittest.TestCase):
         doc.get_xml_metadata.side_effect = RuntimeError('code=7: object is not a stream')
         with mock.patch('pymupdf.open', return_value=doc):
             self.assertIsNone(parse_doi_from_pdf_metadata_pymupdf('x.pdf'))
+
+
+class TestUnreadableText(unittest.TestCase):
+
+    def test_control_characters_read_with_pdftotext(self):
+        # PyMuPDF on PDFs whose fonts have no Unicode map: glyph numbers
+        import papers.extract as extract
+        garbled = '\x01\x02\x03\x04\x05\x06\x03\x02 \x05\x07 \x08\t\x02 \x04\x02\n' * 20
+        self.assertTrue(extract._unreadable(garbled))
+        self.assertFalse(extract._unreadable('Response of the pelagic environment\x0c' * 20))
+        self.assertFalse(extract._unreadable(''))
+        with mock.patch('os.path.isfile', return_value=True), \
+                mock.patch.object(extract, 'readpdf_pymupdf', return_value=garbled), \
+                mock.patch.object(extract, 'readpdf_poputils', return_value='Response of the pelagic') as poppler:
+            with mock.patch('shutil.which', return_value='/usr/bin/pdftotext'):
+                self.assertEqual(extract.readpdf('x.pdf'), 'Response of the pelagic')
+            with mock.patch('shutil.which', return_value=None):
+                self.assertEqual(extract.readpdf('x.pdf'), garbled)
+            self.assertEqual(poppler.call_count, 1)

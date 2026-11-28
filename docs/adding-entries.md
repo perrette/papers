@@ -35,7 +35,10 @@ papers add entry.bib --attach esd-4-11-2013.pdf --bibtex papers.bib --filesdir f
    dash is joined, and trailing text such as `.pdf`, `supplement` or an
    unbalanced `)` is cut. If the PDF has more than one page, the DOIs of
    the last page that follow `doi:` or `doi.org/` are added after those of
-   the first pages (some publishers append a cover page).
+   the first pages (some publishers append a cover page). The text is read
+   with PyMuPDF; when that text is mostly control characters (older PDFs
+   whose fonts have no Unicode map), it is read with `pdftotext`
+   (poppler-utils) if installed.
 3. The candidates are ordered: a DOI written in a `doi.org` URL first, then
    the others in order of appearance; the DOIs of data repositories
    (Zenodo, Dryad, figshare, PANGAEA...) come last, and a supplement DOI
