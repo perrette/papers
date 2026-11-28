@@ -1164,7 +1164,10 @@ attachment.</p>
    dash is joined, and trailing text such as <code>.pdf</code>, <code>supplement</code> or an
    unbalanced <code>)</code> is cut. If the PDF has more than one page, the DOIs of
    the last page that follow <code>doi:</code> or <code>doi.org/</code> are added after those of
-   the first pages (some publishers append a cover page).</li>
+   the first pages (some publishers append a cover page). The text is read
+   with PyMuPDF; when that text is mostly control characters (older PDFs
+   whose fonts have no Unicode map), it is read with <code>pdftotext</code>
+   (poppler-utils) if installed.</li>
 <li>The candidates are ordered: a DOI written in a <code>doi.org</code> URL first, then
    the others in order of appearance; the DOIs of data repositories
    (Zenodo, Dryad, figshare, PANGAEA...) come last, and a supplement DOI
