@@ -276,9 +276,9 @@ class TestMergeFiles(unittest.TestCase):
 
     def merge(self, *links):
         from unittest import mock
-        import papers.merge
+        import papers.utils
         entries = [entry(f'k{i}', **BASE, file=';'.join(f':{f}:pdf' for f in fs)) for i, fs in enumerate(links)]
-        with mock.patch.object(papers.merge, 'checksum', wraps=papers.merge.checksum) as checksum:
+        with mock.patch.object(papers.utils, 'checksum', wraps=papers.utils.checksum) as checksum:
             m = Merge(entries)
         return m.files, checksum.call_count
 
@@ -305,7 +305,7 @@ class TestEqualValues(unittest.TestCase):
 
     def test_not_normalized(self):
         from unittest.mock import patch
-        import papers.merge
+        import papers.utils
         abstract = 'A long abstract with {LaTeX} and $x^2$, ' * 20
         calls = []
         normalize = papers.merge.normalize_text

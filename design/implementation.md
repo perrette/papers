@@ -424,10 +424,20 @@ checksum, `Biblio.pdf_versions` until the save). A command that touches few
 files reads few files. `papers file checksum` reads all
 linked files.
 
-Within a command, `journal.restore` memoizes the digests it computes;
-`bib._same_content` and `pools.Pool.find_file` compare sizes first and
-compute checksums only for files of the same size, but do not memoize them
-across calls.
+Within a command, `journal.restore` memoizes the digests it computes.
+`merge.Merge` (the union of the file links), `pools.Pool.find_file` and
+`bib._same_content` compare sizes first and compute checksums only for
+files of the same size. An exchange (`pools.Exchange`: pull, push, sync,
+status, add from the pool) keeps one memo of checksums for the command
+(`utils.Digests`, keyed by real path, size and modification time; nothing
+is persisted) and passes it to every `Merge` it makes, to `Pool.find_file`
+and to its own comparisons of pool and library files, so that each file is
+read at most once per command (`sync` hands the memo of its pull to its
+push): a push of an entry whose PDF is in both the
+library and the pool reads each copy once, where its two merges (the push,
+then the check of what the pool has beyond it) read each twice before. A
+`Merge` made elsewhere has its own memo; `bib._same_content` does not
+memoize. `file fix` (`otherlibs.Lookup`) uses the same memo class.
 
 Idea: a machine-local cache of `(device, inode, size, mtime_ns) ->
 sha256` would let `papers file check` and undo skip reading files that did

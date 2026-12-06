@@ -18,25 +18,10 @@ import papers.checksums
 from papers import backup, logger
 from papers.config import short_home
 from papers.files import is_inside, realpath
-from papers.utils import checksum
+from papers.utils import Digests
 
 # the name of .papers/files.json among the kept files of a state (history.md 3.3)
 FILES_JSON = '.papers/files.json'
-
-
-class Digests:
-    "the sha256 of the files read in the command, each file read once"
-
-    def __init__(self):
-        self._digests = {}
-
-    def __call__(self, path):
-        if path not in self._digests:
-            try:
-                self._digests[path] = checksum(path).hex()
-            except OSError:
-                self._digests[path] = None
-        return self._digests[path]
 
 
 class Checksums:

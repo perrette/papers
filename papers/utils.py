@@ -126,6 +126,29 @@ def checksum(fname):
     return hash_bytestr_iter(file_as_blockiter(open(fname, 'rb')), hashlib.sha256())
 
 
+class Digests:
+    """the sha256 (hex) of files, computed when first asked: a memo for one
+    command, so that each file is read once. A file is known by its real
+    path, its size and its modification time (a file replaced during the
+    command is read again). None for a file that cannot be read."""
+
+    def __init__(self):
+        self._digests = {}
+
+    def __call__(self, path):
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        key = (os.path.realpath(path), st.st_size, st.st_mtime_ns)
+        if key not in self._digests:
+            try:
+                self._digests[key] = checksum(path).hex()
+            except OSError:
+                self._digests[key] = None
+        return self._digests[key]
+
+
 
 # move / copy
 def move(f1, f2, copy=False, interactive=True, dryrun=False, hardlink=False):

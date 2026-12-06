@@ -224,7 +224,9 @@ def sync_entries(o, biblio, exchange, selected=None):
     if skipped or resolver.quit:
         raise PapersExit(f'not pushed: the pull left conflicts undecided ({", ".join(skipped) or "quit"}). '
                          'Decide them with `papers pull`, then run `papers sync` again')
+    digests = exchange.digests
     exchange = Exchange(config, biblio, exchange.pools, exchange.origin)
+    exchange.digests = digests  # the files the pull read are not read again
     push_report, pool = _push(o, exchange, duplicate_resolver(o, 'push'), selected)
     push_lines, push_summary = exchange_lines(push_report, 'push', biblio, pool)
     pull_counted = report_counts(pull_report)

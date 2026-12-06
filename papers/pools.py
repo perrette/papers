@@ -74,7 +74,7 @@ from papers.filename import slugify
 from papers.install import resolve_install, apply_install, DefaultAsker
 from papers.library import get_biblio
 from papers.merge import Merge, apply_entry
-from papers.utils import PapersExit, checksum, bcolors, write_atomic
+from papers.utils import PapersExit, Digests, bcolors, write_atomic
 
 
 class PoolError(PapersExit):
@@ -273,9 +273,11 @@ class Pool:
     def find_doi(self, doi):
         return self.find(Entry('misc', 'doi', [Field('doi', doi)]))
 
-    def find_file(self, file):
+    def find_file(self, file, digests=None):
         """(pool entry, pool file) of a pool file with the content of `file`
-        (compared by size, then checksum), or (None, None)"""
+        (compared by size, then checksum), or (None, None). digests: the
+        checksums of the command (papers.utils.Digests), if any"""
+        digests = digests if digests is not None else Digests()
         if self._sizes is None:
             self._sizes = {}
             for e in self.biblio.entries:
@@ -286,12 +288,10 @@ class Pool:
             size = os.path.getsize(file)
         except OSError:
             return None, None
-        hash_ = None
         for e, f in self._sizes.get(size, []):
             if realpath(f) == realpath(file):
                 return e, f
-            hash_ = hash_ or checksum(file)
-            if checksum(f) == hash_:
+            if digests(f) is not None and digests(f) == digests(file):
                 return e, f
         return None, None
 
@@ -858,6 +858,7 @@ class Exchange:
         self.pools.located = self.origin.locate
         self.pools.set_known_ids(set(self.origin.entries) | set(self.origin.pulls))
         self.same = {}  # file deleted -> its identical copy that stays (see relink, delete_files)
+        self.digests = Digests()  # the checksums of the files, read once in the command (see Merge)
         self.changed_pools = []  # the pools to save
         self.pushed_pools = []   # the pools pushed to (changed or not): after_push after the save
         self._after = {}  # pool id -> state of the push for after_push
@@ -1071,7 +1072,7 @@ class Exchange:
             self.repair_links([e], pool=pool)
         incoming = exchange_copy(pe, pool.biblio, self.biblio)
         merge = Merge([e, incoming], relative_to=self.biblio.relative_to, exchange=True,
-                      base=record.entry if record is not None else None)
+                      base=record.entry if record is not None else None, digests=self.digests)
         removed = self.pool_removed(e, pe, record, pool)
         if not merge.conflicts and not merge.additions and not merge.new_files and not removed:
             self.record(e, pool, pe, pe)
@@ -1120,11 +1121,13 @@ class Exchange:
                 continue
             incoming = exchange_copy(pe, pool.biblio, self.biblio)
             if record is None:
-                merge = Merge([e, incoming], relative_to=self.biblio.relative_to, exchange=True)
+                merge = Merge([e, incoming], relative_to=self.biblio.relative_to, exchange=True,
+                              digests=self.digests)
                 if not merge.is_exact() or merge.new_files:
                     lines.append(f'{e.key}: in {pool.label} as {pe.key}, not pulled yet')
                 continue
-            merge = Merge([e, incoming], relative_to=self.biblio.relative_to, base=record.entry)
+            merge = Merge([e, incoming], relative_to=self.biblio.relative_to, base=record.entry,
+                          digests=self.digests)
             changed = [f.name for f in merge.additions + merge.conflicts]
             if merge.new_files or self.pool_removed(e, pe, record, pool):
                 changed.append('file')
@@ -1214,7 +1217,7 @@ class Exchange:
     def _push_one(self, e, pool, pe, record, resolver):
         outgoing = self.outgoing(e, pool, pe, record)
         merge = Merge([pe, outgoing], relative_to=pool.biblio.relative_to, exchange=True,
-                      base=_rekey(record.entry, pe.key) if record is not None else None)
+                      base=_rekey(record.entry, pe.key) if record is not None else None, digests=self.digests)
         if not merge.conflicts and not merge.additions and not merge.new_files:
             self._pushed(e, pool, pe, outgoing)
             return 'unchanged' if record is not None else 'linked'
@@ -1240,7 +1243,7 @@ class Exchange:
         has beyond it comes with the next pull"""
         self.record(e, pool, outgoing, pe)
         incoming = exchange_copy(pe, pool.biblio, self.biblio)
-        after = Merge([e, incoming], relative_to=self.biblio.relative_to, base=outgoing)
+        after = Merge([e, incoming], relative_to=self.biblio.relative_to, base=outgoing, digests=self.digests)
         if after.additions or after.conflicts or after.new_files:
             self._after[pool.id][1] = True
 
@@ -1393,8 +1396,9 @@ class Exchange:
                 if hashes is None:
                     hashes = {}
                     for pf in pool_files:
-                        hashes.setdefault(checksum(pf), pf)
-                target = hashes.get(checksum(f))
+                        hashes.setdefault(self.digests(pf), pf)
+                    hashes.pop(None, None)  # a file that cannot be read is the same as none
+                target = hashes.get(self.digests(f))
                 if target is None:
                     missing.append(e)
                     break
@@ -1495,12 +1499,13 @@ class PoolLookup:
         `files` the pool does not have (same content)"""
         new = exchange_copy(pe, pool.biblio, biblio, key=key)
         if entry is not None:
-            merge = Merge([new, entry], relative_to=biblio.relative_to)
+            merge = Merge([new, entry], relative_to=biblio.relative_to, digests=self.exchange.digests)
             merge.choose_all(0)
             new = merge.result()
         have = biblio.get_files(new)
-        hashes = {checksum(f) for f in have if os.path.isfile(f)}
-        extra = [f for f in files if not (os.path.isfile(f) and checksum(f) in hashes)]
+        digests = self.exchange.digests
+        hashes = {digests(f) for f in have if os.path.isfile(f)} - {None}
+        extra = [f for f in files if not (os.path.isfile(f) and digests(f) in hashes)]
         if extra:
             biblio.set_files(new, have + extra)
         self._taken[id(new)] = (pool, pe)
@@ -1509,13 +1514,13 @@ class PoolLookup:
         return new
 
     def has_file(self, file):
-        return self.pool.find_file(file)[0] is not None
+        return self.pool.find_file(file, self.exchange.digests)[0] is not None
 
     def pdf(self, biblio, pdf, files=(), doi=None):
         """the entry for an added PDF found in the pool (same file content, or
         a DOI of the PDF that is in the pool, its title in the text), or None"""
         pool = self.pool
-        pe, _ = pool.find_file(pdf)
+        pe, _ = pool.find_file(pdf, self.exchange.digests)
         if pe is not None:
             return self._take(biblio, pool, pe, biblio.keyformat(pe), files=files)
         if doi:
@@ -1572,23 +1577,25 @@ class PoolLookup:
 
     def _remove_moved(self, biblio, result, files):
         linked = {realpath(f) for e in biblio.entries for f in biblio.get_files(e)}
+        digests = self.exchange.digests
         stored = {}
         for e in result:
             for f in biblio.get_files(e):
                 if os.path.isfile(f):
-                    stored.setdefault(checksum(f), f)
+                    stored.setdefault(digests(f), f)
+        stored.pop(None, None)  # a file that cannot be read is the same as none
         pool_dir = self.pool.filesdir
         for f in files:
             if not os.path.isfile(f) or realpath(f) in linked or (pool_dir and is_inside(f, pool_dir)):
                 continue
-            target = stored.get(checksum(f))
+            target = stored.get(digests(f))
             if target is None or os.path.samefile(target, f):
                 continue
             if papers.config.DRYRUN:
                 print(f'DRYRUN: {f} not removed (the same as {target})')
                 continue
             print(f'{f}: removed, the same as {target} (files mode move)')
-            journal.record('removed', f, target, digest=checksum(f))
+            journal.record('removed', f, target, digest=digests(f))
             with journal.paused():  # recorded above: undo copies the identical file back
                 journal.remove(f)
 
@@ -1806,14 +1813,15 @@ def exchange_state(config, pools, path):
             pool_changed = True  # removed from the pool
             continue
         incoming = exchange_copy(pe, pool.biblio, biblio)
-        pulled = Merge([e, incoming], relative_to=biblio.relative_to, exchange=True, base=record.entry)
+        pulled = Merge([e, incoming], relative_to=biblio.relative_to, exchange=True, base=record.entry,
+                       digests=exchange.digests)
         if pulled.conflicts:
             pool_changed = library_changed = True
         elif pulled.additions or pulled.new_files or exchange.pool_removed(e, pe, record, pool):
             pool_changed = True
         outgoing = exchange.outgoing(e, pool, pe, record)
         pushed = Merge([pe, outgoing], relative_to=pool.biblio.relative_to, exchange=True,
-                       base=_rekey(record.entry, pe.key))
+                       base=_rekey(record.entry, pe.key), digests=exchange.digests)
         if pushed.conflicts or pushed.additions or pushed.new_files:
             library_changed = True
         if pool_changed and library_changed:

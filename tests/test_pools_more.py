@@ -392,6 +392,39 @@ class TestPoolIdentifier(ConfigTest):
         self.assertEqual(len(os.listdir(self.path('lib', ORIGIN_DIR))), 1)
 
 
+class TestChecksumsOnce(PoolTest):
+    """the files compared by content in an exchange are read once in the
+    command (a memo shared by its merges, see Exchange.digests)"""
+
+    def setUp(self):
+        super().setUp()
+        self.take_smith()
+        # the library has its own copy of the pool file: same size, so compared by checksum
+        Path(self.path('lib', 'files', 'smith.pdf')).write_text(Path(self.pool_pdf).read_text())
+        self.edit_lib(':../pool/files/smith.pdf:pdf', ':files/smith.pdf:pdf')
+
+    def reads(self, cmd):
+        "{real path: number of times read} by the checksums of `cmd`"
+        import papers.utils
+        reads = {}
+        checksum = papers.utils.checksum
+        def counted(path):
+            reads[os.path.realpath(path)] = reads.get(os.path.realpath(path), 0) + 1
+            return checksum(path)
+        with patch('papers.utils.checksum', counted):
+            self.lib(cmd)
+        return reads
+
+    def both(self):
+        return {os.path.realpath(self.pool_pdf): 1, os.path.realpath(self.path('lib', 'files', 'smith.pdf')): 1}
+
+    def test_push_reads_each_file_once(self):
+        self.assertEqual(self.reads('push --all'), self.both())  # twice each before
+
+    def test_sync_reads_each_file_once(self):
+        self.assertEqual(self.reads('sync --all'), self.both())  # the pull and the push share the memo
+
+
 class TestPullCost(PoolTest):
     """the steps of a pull that once grew with the square of the number of
     entries, or were repeated for each entry: counted, not timed"""

@@ -41,7 +41,7 @@ from papers.duplicate import normalize_text, split_names, parse_name, ASK
 from papers.entries import (get_entry_val, parse_string, format_library, library_from_entries, parse_file,
                             format_file)
 from papers.identifiers import normalize_doi
-from papers.utils import bcolors, checksum, edit_text, PapersExit
+from papers.utils import bcolors, Digests, edit_text, PapersExit
 
 
 SAME = ' '
@@ -261,10 +261,14 @@ class Merge:
     the fields of EXCHANGE_OWN are the target's (the file links are the
     union, see Merge.new_files).
     base: the origin copy of the entry, for a three-way merge of two
-    entries (pull, push: an exchange); its key and file links are not used."""
+    entries (pull, push: an exchange); its key and file links are not used.
+    digests: the checksums of the files (papers.utils.Digests), shared by
+    the merges of one command (see pools.Exchange); by default, those of
+    this merge only."""
 
-    def __init__(self, entries, relative_to=None, keys_to_ids=False, base=None, exchange=False):
+    def __init__(self, entries, relative_to=None, keys_to_ids=False, base=None, exchange=False, digests=None):
         self.entries = list(entries)
+        self.digests = digests if digests is not None else Digests()
         self.relative_to = relative_to
         self.keys_to_ids = keys_to_ids
         self.base = base
@@ -311,12 +315,7 @@ class Merge:
         checksum reads the whole file)"""
         self.files = []
         kept = {}  # real path of a file kept -> its size (None: not a file)
-        sums = {}  # real path -> checksum, computed when needed
-
-        def content(path):
-            if path not in sums:
-                sums[path] = checksum(path)
-            return sums[path]
+        content = self.digests
 
         for e in self.entries:
             for f in self._files(e):
@@ -324,7 +323,7 @@ class Merge:
                 if path in kept:
                     continue
                 size = os.path.getsize(path) if os.path.isfile(path) else None
-                if size is not None and any(s == size and content(p) == content(path)
+                if size is not None and any(s == size and content(p) is not None and content(p) == content(path)
                                             for p, s in kept.items()):
                     continue
                 kept[path] = size
